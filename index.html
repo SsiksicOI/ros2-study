@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<h3 id="status">연결 중...</h3>
+<p id="pos"></p>
+<canvas id="map" width="440" height="440" style="border:1px solid #999"></canvas>
+<div>
+  <button onclick="move(2, 0)">앞</button>
+  <button onclick="move(0, 1.5)">왼쪽 회전</button>
+  <button onclick="move(0, -1.5)">오른쪽 회전</button>
+  <button onclick="move(-2, 0)">뒤</button>
+  <button onclick="goal = null; move(0, 0)">취소</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/roslib@1.4.1/build/roslib.min.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const ctx = $('map').getContext('2d');
+  const ros = new ROSLIB.Ros({ url: 'ws://localhost:9090' });
+  ros.on('connection', () => $('status').textContent = '연결됨');
+  ros.on('close', () => $('status').textContent = '연결 끊김');
+
+  const pose = new ROSLIB.Topic({
+    ros, name: '/turtle1/pose', messageType: 'turtlesim/msg/Pose'
+  });
+  pose.subscribe(m => {
+    $('pos').textContent = `x=${m.x.toFixed(2)}, y=${m.y.toFixed(2)}`;
+    ctx.clearRect(0, 0, 440, 440);
+    ctx.beginPath();
+    ctx.arc(m.x * 40, 440 - m.y * 40, 8, 0, Math.PI * 2);  // y축 뒤집기
+    ctx.fill();
+  });
+
+  const cmd = new ROSLIB.Topic({
+    ros, name: '/turtle1/cmd_vel', messageType: 'geometry_msgs/msg/Twist'
+  });
+
+  function move(speed, turn) {
+    cmd.publish(new ROSLIB.Message({
+      linear:  { x: speed, y: 0, z: 0 },
+      angular: { x: 0, y: 0, z: turn }
+    }));
+  }
+
+  let goal = null;
+
+  $('map').onclick = e => {
+    goal = { x: e.offsetX / 40, y: (440 - e.offsetY) / 40 };  // 픽셀 → 거북이 좌표
+  };
+
+  pose.subscribe(m => {
+    if (!goal) return;
+    const dx = goal.x - m.x, dy = goal.y - m.y;
+    if (Math.hypot(dx, dy) < 0.2) {      // 도착
+      goal = null;
+      move(0, 0);
+      return;
+    }
+    const diff = Math.atan2(dy, dx) - m.theta;
+    const error = Math.atan2(Math.sin(diff), Math.cos(diff));
+    move(Math.abs(error) > 0.5 ? 0 : 1.5, 2 * error);  // 방향부터 맞추고 전진
+  });
+</script>
